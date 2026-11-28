@@ -142,3 +142,48 @@ test('draft previews stay side-effect free across arbitrary chunk boundaries', a
   }
   assert.ok(!previewStatements('root = GameProject(').size)
 })
+
+test('spawn uses the effective canvas ancestry before publishing instances', () => {
+  const level =
+    source
+      .replace('[main])', '[main, templates])')
+      .replace(
+        '[floor, player, coin, goal, hud, flow]',
+        '[floor, player, coin, goal, hud, flow, group]',
+      ) +
+    '\n' +
+    [
+      'templates = PrefabRegistry("templates",{},[template])',
+      'template = Prefab("template",{},[block])',
+      'block = StaticBody2D("block",{position:[10,0]},[shape])',
+      'shape = CollisionShape2D("shape",{shape:{type:"RectangleShape2D",size:[10,10]}},[])',
+      'group = Node2D("group",{position:[30,0]},[maker])',
+      'maker = Spawner("maker",{template:"template",interval:0.01,limit:1},[])',
+    ].join('\n')
+  for (const change of ['scale:[2,2]', 'rotation:1'])
+    assert.throws(
+      () => compile(level.replace('position:[30,0]', change)),
+      /PHYSICS/,
+    )
+  const reset =
+    level
+      .replace('position:[30,0]', 'scale:[2,2]')
+      .replace('[maker])', '[reset])') + '\nreset = Node("reset",{},[maker])'
+  for (const [s, expected] of [
+    [level, 40],
+    [reset, 10],
+  ] as const) {
+    const w = new World(compile(s))
+    w.step()
+    assert.equal(w.box(w.instances.get('spawn1/block')!).x, expected)
+  }
+  const w = new World(compile(level))
+  const group = w.instances.get('/group')!
+  group.def = { ...group.def, props: { ...group.def.props, rotation: 1 } }
+  const before = [...w.lifecycle]
+  w.step()
+  assert.match(w.error, /PHYSICS/)
+  assert.deepEqual(w.lifecycle, before)
+  assert.equal(w.instances.has('spawn1/block'), false)
+  assert.equal(w.instances.get('/maker')!.children.length, 0)
+})

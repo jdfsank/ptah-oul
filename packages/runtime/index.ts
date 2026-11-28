@@ -1,8 +1,9 @@
 import { carriesCanvasTransform, maxSceneNodes } from '../game-schema'
-import type { Expr } from '../authoring'
+import { fail, type Expr } from '../authoring'
 import {
   value,
   hotCompatible,
+  physicsDistortion,
   type Scene,
   type Values,
   type NodeDef,
@@ -65,13 +66,72 @@ export class World {
   constructor(
     public scene: Scene,
     public runningRevision = 0,
+    geometryOnly = false,
   ) {
     this.state = structuredClone(scene.defaults)
-    const root = this.build(scene.entry, '', undefined)
-    this.activate(root)
+    this.instantiate(scene.entry, '', [0, 0], undefined, geometryOnly)
   }
-  private build(def: NodeDef, scope: string, parent?: Instance): Instance {
-    if (this.instances.size >= maxSceneNodes) throw Error('实例超出限额')
+  private instantiate(
+    def: NodeDef,
+    scope: string,
+    at: number[],
+    parent?: Instance,
+    geometryOnly = false,
+  ) {
+    const pending: Instance[] = []
+    const chain: Instance[] = []
+    for (let p = parent; p; p = p.parent) chain.push(p)
+    let distorted = false
+    for (const p of chain.reverse())
+      distorted = physicsDistortion(p.def, distorted)
+    const root = this.build(
+      def,
+      scope,
+      pending,
+      distorted,
+      chain.length,
+      parent,
+    )
+    root.x += at[0]
+    root.y += at[1]
+    const additions = new SpatialHash<Instance>()
+    const statics = pending.filter((i) => i.def.type === 'StaticBody2D')
+    for (const i of statics) additions.add(this.box(i), i)
+    const check = (i: Instance, index: SpatialHash<Instance>) => {
+      const b = this.box(i)
+      for (const s of index.query(b))
+        if (this.blocks(i, s) && overlaps(b, this.box(s)))
+          fail('PHYSICS', i.def.statement, 'position', '出生位置穿插')
+    }
+    for (const i of pending)
+      if (i.def.type === 'CharacterBody2D') {
+        check(i, additions)
+        check(i, this.statics)
+      }
+    if (statics.length)
+      for (const i of this.instances.values())
+        if (i.def.type === 'CharacterBody2D') check(i, additions)
+    if (geometryOnly) return
+    this.statics.ensureCapacity(additions)
+    for (const i of statics) this.statics.add(this.box(i), i)
+    for (const i of pending) {
+      this.instances.set(i.key, i)
+      this.lifecycle.push('enter ' + i.key)
+    }
+    parent?.children.push(root)
+    this.ready(root)
+  }
+  private build(
+    def: NodeDef,
+    scope: string,
+    pending: Instance[],
+    inherited: boolean,
+    depth: number,
+    parent?: Instance,
+  ): Instance {
+    if (this.instances.size + pending.length >= maxSceneNodes || depth > 96)
+      throw Error('实例数量或深度超出限额')
+    const distorted = physicsDistortion(def, inherited)
     const p = def.props,
       key = scope + '/' + def.id
     const item: Instance = {
@@ -95,51 +155,31 @@ export class World {
       frame: 0,
       machine: p.initial ?? '',
     }
-    this.instances.set(key, item)
+    pending.push(item)
     for (const id of def.children) {
       const child = this.scene.nodes.get(id)!
       if (!registries.has(child.type))
-        item.children.push(this.build(child, scope, item))
+        item.children.push(
+          this.build(child, scope, pending, distorted, depth + 1, item),
+        )
     }
     item.shape = item.children.find((c) => c.def.type === 'CollisionShape2D')
     return item
   }
-  private activate(root: Instance) {
-    const list: Instance[] = []
-    const enter = (i: Instance) => {
-      list.push(i)
-      this.lifecycle.push('enter ' + i.key)
-      i.children.forEach(enter)
-    }
-    enter(root)
-    for (const i of list)
-      if (i.def.type === 'StaticBody2D') this.statics.add(this.box(i), i)
-    for (const i of list)
-      if (i.def.type === 'CharacterBody2D') {
-        const b = this.box(i)
-        for (const s of this.statics.query(b))
-          if (this.blocks(i, s) && overlaps(b, this.box(s)))
-            throw Error('出生位置穿插 · ' + i.def.statement)
-      }
-    const ready = (i: Instance) => {
-      i.children.forEach(ready)
-      this.lifecycle.push('ready ' + i.key)
-      const p = i.def.props
-      i.active =
-        i.def.type === 'Timer'
-          ? !!p.autostart
-          : i.def.type === 'AnimatedSprite2D'
-            ? p.playing !== false
-            : true
-      i.remaining = p.interval ?? p.wait_time ?? 1
-      if (i.def.type === 'StateMachine')
-        this.action(
-          p.states.find((s: any) => s.name === i.machine)?.on_enter,
-          i,
-        )
-      this.queue.push({ source: i, name: 'ready' })
-    }
-    ready(root)
+  private ready(i: Instance) {
+    i.children.forEach((child) => this.ready(child))
+    this.lifecycle.push('ready ' + i.key)
+    const p = i.def.props
+    i.active =
+      i.def.type === 'Timer'
+        ? !!p.autostart
+        : i.def.type === 'AnimatedSprite2D'
+          ? p.playing !== false
+          : true
+    i.remaining = p.interval ?? p.wait_time ?? 1
+    if (i.def.type === 'StateMachine')
+      this.action(p.states.find((s: any) => s.name === i.machine)?.on_enter, i)
+    this.queue.push({ source: i, name: 'ready' })
   }
   props(i: Instance): Values {
     const p = { ...i.def.props }
@@ -178,7 +218,6 @@ export class World {
   }
   private blocks(i: Instance, s: Instance) {
     return (
-      this.instances.has(s.key) &&
       this.enabled(s) &&
       ((i.def.props.collision_mask ?? 1) &
         (s.def.props.collision_layer ?? 1)) !==
@@ -256,28 +295,14 @@ export class World {
   private spawn(template: string, at: number[], parent?: Instance) {
     const prefab = this.scene.nodes.get(template)
     if (prefab?.type !== 'Prefab') throw Error('未知模板 ' + template)
-    const scope = 'spawn' + ++this.serial
-    const lifecycleStart = this.lifecycle.length
-    try {
-      const root = this.build(
-        this.scene.nodes.get(prefab.children[0])!,
-        scope,
-        parent,
-      )
-      root.x += at[0]
-      root.y += at[1]
-      this.activate(root)
-      parent?.children.push(root)
-    } catch (error) {
-      for (const item of this.instances.values())
-        if (item.scope === scope) {
-          if (item.def.type === 'StaticBody2D' && item.shape)
-            this.statics.remove(this.box(item), item)
-          this.instances.delete(item.key)
-        }
-      this.lifecycle.length = lifecycleStart
-      throw error
-    }
+    const scope = 'spawn' + (this.serial + 1)
+    this.instantiate(
+      this.scene.nodes.get(prefab.children[0])!,
+      scope,
+      at,
+      parent,
+    )
+    this.serial++
   }
   action(e: Expr | undefined, i: Instance) {
     if (!e || e.k !== 'Comp') return

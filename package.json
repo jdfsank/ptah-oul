@@ -8,8 +8,8 @@
   },
   "scripts": {
     "dev": "concurrently -k \"node --import tsx --env-file-if-exists=.env apps/model-gateway/server.ts\" \"vite\"",
-    "build": "tsc --noEmit && vite build",
-    "start": "node --import tsx --env-file-if-exists=.env apps/model-gateway/server.ts",
+    "build": "tsc --noEmit && vite build && vite build --ssr apps/model-gateway/server.ts --outDir server-dist && node -e \"require('node:fs').copyFileSync('apps/model-gateway/platformer.oui','server-dist/platformer.oui')\"",
+    "start": "node --env-file-if-exists=.env server-dist/server.js",
     "test": "node --import tsx --test tests/*.test.ts",
     "test:e2e": "node --import tsx --test tests/browser.e2e.ts",
     "benchmark": "node tests/benchmark.mjs"

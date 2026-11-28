@@ -84,6 +84,53 @@ export interface Scene {
   entry: NodeDef
 }
 const bodies = ['CharacterBody2D', 'StaticBody2D', 'Area2D']
+export function physicsDistortion(n: NodeDef, inherited: boolean) {
+  const p = n.props
+  const distorted =
+    carriesCanvasTransform(n.type) &&
+    (inherited || !!p.rotation || !!p.scale?.some((v: number) => v !== 1))
+  if (distorted && bodies.includes(n.type))
+    fail(
+      'PHYSICS',
+      n.statement,
+      'transform',
+      '碰撞节点祖先必须保持轴对齐和单位缩放',
+    )
+  return distorted
+}
+
+function verifySpawnTransforms(entry: NodeDef, nodes: Map<string, NodeDef>) {
+  const pending: [NodeDef, boolean][] = [[entry, false]]
+  const visited = [new Set<string>(), new Set<string>()]
+  const entryDistorted = physicsDistortion(entry, false)
+  while (pending.length) {
+    const [n, inherited] = pending.pop()!
+    const seen = visited[Number(inherited)]
+    if (seen.has(n.id)) continue
+    seen.add(n.id)
+    const distorted = physicsDistortion(n, inherited)
+    for (const id of n.children) {
+      const child = nodes.get(id)!
+      if (
+        !['ResourceRegistry', 'PrefabRegistry', 'Prefab', 'Texture'].includes(
+          child.type,
+        )
+      )
+        pending.push([child, distorted])
+    }
+    function enqueuePrefab(id: string, inherited: boolean) {
+      const prefab = nodes.get(id)!
+      pending.push([nodes.get(prefab.children[0])!, inherited])
+    }
+    if (n.type === 'Spawner') enqueuePrefab(n.props.template, distorted)
+    for (const expr of [n.fields.action, n.fields.states])
+      if (expr)
+        walkAST(expr, (x) => {
+          if (x.k === 'Comp' && x.name === 'Spawn' && x.args[0]?.k === 'Str')
+            enqueuePrefab(x.args[0].v, entryDistorted)
+        })
+  }
+}
 function verifyAction(
   expr: Expr,
   id: string,
@@ -269,17 +316,7 @@ function compileIndex(
     if (depth > 96 || seen.has(n.id))
       fail('TREE', n.statement, '', '循环或深度超限')
     seen.add(n.id)
-    const p = n.props
-    if (!carriesCanvasTransform(n.type)) distorted = false
-    distorted ||=
-      !!p.rotation || (!!p.scale && p.scale.some((v: number) => v !== 1))
-    if (distorted && bodies.includes(n.type))
-      fail(
-        'PHYSICS',
-        n.statement,
-        'transform',
-        '碰撞节点祖先必须保持轴对齐和单位缩放',
-      )
+    distorted = physicsDistortion(n, distorted)
     n.children.forEach((id) => visit(nodes.get(id)!, distorted, depth + 1))
   }
   visit(root, false, 0)
@@ -358,6 +395,7 @@ function compileIndex(
           bad('transitions', '引用未知状态')
     }
   }
+  verifySpawnTransforms(entry, nodes)
   return { source, index, nodes, root, entry, defaults }
 }
 export function applyPatch(

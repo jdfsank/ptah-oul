@@ -11,7 +11,7 @@ import { actions } from '../../packages/authoring'
 import { compile } from '../../packages/scene-compiler'
 setTracingDisabled(true)
 export const sample = readFileSync(
-  new URL('../../tests/fixtures/platformer.oui', import.meta.url),
+  new URL('./platformer.oui', import.meta.url),
   'utf8',
 )
 const official = 'https://api.openai.com/v1'
@@ -141,6 +141,7 @@ export async function* generate(task: Task, signal: AbortSignal) {
   const runner = new Runner({ modelProvider: provider, tracingDisabled: true })
   const agent = new Agent({
     name: 'Ptah level author',
+    modelSettings: { maxTokens: 16384 },
     model: cfg.model,
     instructions: [
       'You author playable game2d/1.0 levels. Output only complete OpenUI Lang statements, no markdown. Put root first on creation. No scripts, URLs or tools. Named nodes have three arguments: stable id string, properties, static child references. Only one parent per node. Physics bodies require exactly one shape. Use only the provided asset IDs with a root-reachable ResourceRegistry and Texture. Use original examples as grammar reference.',

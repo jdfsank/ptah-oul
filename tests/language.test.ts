@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import { applyPatch, compile, hotCompatible } from '../packages/scene-compiler'
 import { propertyPatch } from '../packages/authoring'
 import { StreamDraft, digest } from '../packages/authoring/stream'
-const source = fs.readFileSync('tests/fixtures/platformer.oui', 'utf8')
+const source = fs.readFileSync('apps/model-gateway/platformer.oui', 'utf8')
 test('appendix compiles and literal patch retains all other declarations', () => {
   const s = compile(source),
     before = s.index.get('player_visual')!,

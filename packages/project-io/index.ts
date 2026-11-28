@@ -55,6 +55,26 @@ const historySchema = z.array(
     reverts: z.string().optional(),
   }),
 )
+const storedProject = z.object({
+  id: z.string().min(1),
+  title: z.string(),
+  revision: z.number().int().nonnegative(),
+  source: z.string(),
+  assets: z.array(z.object({ id: assetId, data: z.instanceof(Uint8Array) })),
+  annotations: z.array(note),
+  history: historySchema,
+})
+export function verifyStoredProject(
+  record: unknown,
+): asserts record is Project {
+  storedProject.parse(record)
+  const project = record as Project
+  compile(
+    project.source,
+    project.assets.map((a) => a.id),
+  )
+}
+
 const manifest = z.object({
   format: z.literal(1),
   schema: z.literal('game2d/1.0'),

@@ -47,7 +47,7 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import twilight from './examples/twilight.oui?raw'
-import platformer from '../../tests/fixtures/platformer.oui?raw'
+import platformer from '../../apps/model-gateway/platformer.oui?raw'
 import topdown from '../../tests/fixtures/topdown.oui?raw'
 import coinLane from '../../tests/fixtures/official-topdown.oui?raw'
 import {
@@ -61,6 +61,7 @@ import {
   fresh,
   loadProject,
   saveProject,
+  verifyStoredProject,
   importProject,
   exportProject,
   commit,
@@ -1505,19 +1506,46 @@ function App({ initial }: { initial: Project }) {
   )
 }
 async function boot() {
-  let p: Project | undefined
+  const root = createRoot(document.getElementById('root')!)
+  let stored: unknown
   try {
-    p = await loadProject()
-    if (p)
-      compile(
-        p.source,
-        p.assets.map((a) => a.id),
+    stored = await loadProject()
+    if (stored === undefined) {
+      root.render(<App initial={blankProject()} />)
+      return
+    }
+    verifyStoredProject(stored)
+    root.render(<App initial={stored} />)
+  } catch (error) {
+    function exportRecord() {
+      const json = JSON.stringify(stored, (_, value) =>
+        value instanceof Uint8Array
+          ? { type: 'Uint8Array', bytes: Array.from(value) }
+          : value,
       )
-  } catch {
-    p = undefined
+      const url = URL.createObjectURL(
+        new Blob([json], { type: 'application/json' }),
+      )
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'ptah-recovery.json'
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 5000)
+    }
+    root.render(
+      <main role="alert">
+        <h1>
+          {stored === undefined ? '无法读取本地项目' : '本地项目需要恢复'}
+        </h1>
+        <p>
+          原记录已保留。{error instanceof Error ? error.message : String(error)}
+        </p>
+        {stored !== undefined && (
+          <button onClick={exportRecord}>导出恢复数据</button>
+        )}
+        <button onClick={() => location.reload()}>重新读取</button>
+      </main>,
+    )
   }
-  createRoot(document.getElementById('root')!).render(
-    <App initial={p ?? blankProject()} />,
-  )
 }
 void boot()

@@ -77,9 +77,61 @@ test('normal SDK, independent image call, replay and truncated generation', asyn
         'end',
       )
     }
+    for (const mode of ['patch', 'create'] as const) {
+      const response = await post('/api/generate', {
+        ...task,
+        txId: crypto.randomUUID(),
+        mode,
+        source,
+        instruction: 'OVERLAP_' + mode.toUpperCase(),
+      })
+      assert.match(response, /"code":"PHYSICS"/)
+      assert.doesNotMatch(response, /"kind":"end"/)
+    }
     const config = await (await fetch(h.url + '/api/config')).text()
     assert.ok(!config.includes('Bearer') && !config.includes('test-text'))
   } finally {
+    await h.close()
+  }
+})
+
+test('gateway authenticates access and budgets both paid routes', async () => {
+  process.env.GATEWAY_PASSWORD = 'test-gateway'
+  process.env.GATEWAY_DAILY_REQUESTS = '1'
+  const h = await harness()
+  try {
+    assert.equal((await fetch(h.url + '/api/config')).status, 401)
+    const headers = {
+      authorization:
+        'Basic ' + Buffer.from('ptah:test-gateway').toString('base64'),
+      'content-type': 'application/json',
+    }
+    const task = {
+      txId: crypto.randomUUID(),
+      sceneId: 's',
+      baseRevision: 1,
+      mode: 'create',
+      source: '',
+      instruction: 'level',
+    }
+    for (let i = 0; i < 2; i++) {
+      const res = await fetch(h.url + '/api/generate', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(task),
+      })
+      assert.match(await res.text(), /"kind":"end"/)
+    }
+    const image = await fetch(h.url + '/api/images', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ prompt: 'test' }),
+    })
+    assert.equal(image.status, 429)
+    assert.equal(h.calls.length, 1)
+  } finally {
+    delete process.env.GATEWAY_PASSWORD
+    delete process.env.GATEWAY_DAILY_REQUESTS
     await h.close()
   }
 })

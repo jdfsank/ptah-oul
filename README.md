@@ -13,13 +13,17 @@
 ```sh
 git clone https://github.com/jdfsank/ptah-oul.git
 cd ptah-oul
-npm ci
+OPENUI_TELEMETRY_DISABLED=1 npm ci
 cp .env.example .env
 npm run build
 npm start
 ```
 
 打开 **http://127.0.0.1:8787**。示例、试玩、属性编辑和项目保存均可离线使用。开发时可运行 `npm run dev`，打开 Vite 输出的地址。网关默认监听本机，使用 `PORT` 可以更改端口。
+
+生产部署只需复制 `dist/`、`server-dist/`、`package.json` 和 `package-lock.json`，在发布目录运行 `npm ci --omit=dev --ignore-scripts` 和 `npm start`。
+
+远程访问时设置 `GATEWAY_PASSWORD`，浏览器登录用户名为 `ptah`。请在 HTTPS 反向代理后运行网关，并在代理保留原 Host；即使代理和网关同机，也应配置密码。语言和生图共享并发上限 `GATEWAY_CONCURRENCY`（默认 2）及每日请求额度 `GATEWAY_DAILY_REQUESTS`（默认 100）。新发起的调用含失败尝试计入额度，已完成事务重放免费。计数按单进程、UTC 日累计，进程重启会重置。费用上限应在服务商侧另行设置。
 
 ## 模型服务
 

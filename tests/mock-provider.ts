@@ -3,7 +3,10 @@ import fs from 'node:fs'
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import { createGateway } from '../apps/model-gateway/server'
-export const source = fs.readFileSync('tests/fixtures/platformer.oui', 'utf8')
+export const source = fs.readFileSync(
+  'apps/model-gateway/platformer.oui',
+  'utf8',
+)
 export const colorPatch = source
   .split('\n')
   .find((s) => s.startsWith('player_visual ='))!
@@ -43,11 +46,19 @@ export async function harness() {
       return
     }
     const string = JSON.stringify(body.input ?? body.messages)
-    const text = string.includes('PATCH_PLAYER')
-      ? colorPatch + '\n' + speedPatch
-      : string.includes('INVALID') && !string.includes('SYNTAX')
-        ? 'root = GameProject('
-        : source
+    const overlap = source.replace(
+      'position: [100, 430]',
+      'position: [480, 500]',
+    )
+    const text = string.includes('OVERLAP_PATCH')
+      ? overlap.split('\n').find((s) => s.startsWith('player ='))!
+      : string.includes('OVERLAP_CREATE')
+        ? overlap
+        : string.includes('PATCH_PLAYER')
+          ? colorPatch + '\n' + speedPatch
+          : string.includes('INVALID') && !string.includes('SYNTAX')
+            ? 'root = GameProject('
+            : source
     const incomplete = string.includes('TRUNCATE')
     res.writeHead(200, { 'content-type': 'text/event-stream' })
     const send = (event: unknown) =>

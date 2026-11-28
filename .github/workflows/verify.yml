@@ -1,5 +1,7 @@
 name: Verify studio
 on: [push, pull_request]
+env:
+  OPENUI_TELEMETRY_DISABLED: "1"
 permissions:
   contents: read
 jobs:
@@ -7,8 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
@@ -23,3 +25,12 @@ jobs:
             npx playwright install --with-deps chromium
             npm run test:e2e
           fi
+      - name: Verify production-only release
+        run: |
+          release=$(mktemp -d)
+          cp -r package*.json dist server-dist "$release/"
+          cd "$release"
+          npm ci --omit=dev --ignore-scripts
+          npm start > server.log 2>&1 &
+          curl --retry 15 --retry-connrefused -fsS http://127.0.0.1:8787/ | grep -q '<html'
+          curl -fsS http://127.0.0.1:8787/api/config | grep -q 'gpt-6.2-sol'

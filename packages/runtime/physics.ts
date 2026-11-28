@@ -13,28 +13,42 @@ export function circleHit(circle: Box, rect: Box) {
 }
 export class SpatialHash<T> {
   private buckets = new Map<string, Set<T>>()
+  private entries = 0
+  ensureCapacity(other: SpatialHash<T>) {
+    if (this.entries + other.entries > 262144) throw Error('空间索引超过预算')
+  }
   private keys(b: Box) {
     const out: string[] = []
     const x0 = Math.floor((b.x - b.w / 2) / 96),
       x1 = Math.floor((b.x + b.w / 2) / 96),
       y0 = Math.floor((b.y - b.h / 2) / 96),
       y1 = Math.floor((b.y + b.h / 2) / 96)
-    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 65536) throw Error('空间索引超过预算')
+    if (
+      ![x0, x1, y0, y1].every(Number.isSafeInteger) ||
+      (x1 - x0 + 1) * (y1 - y0 + 1) > 65536
+    )
+      throw Error('空间索引超过预算')
     for (let y = y0; y <= y1; y++)
       for (let x = x0; x <= x1; x++) out.push(x + ',' + y)
     return out
   }
   add(b: Box, item: T) {
-    for (const k of this.keys(b)) {
+    const keys = this.keys(b)
+    if (this.entries + keys.length > 262144) throw Error('空间索引超过预算')
+    for (const k of keys) {
       let bucket = this.buckets.get(k)
       if (!bucket) this.buckets.set(k, (bucket = new Set()))
+      if (!bucket.has(item)) this.entries++
       bucket.add(item)
     }
   }
   remove(b: Box, item: T) {
     for (const key of this.keys(b)) {
       const bucket = this.buckets.get(key)
-      if (bucket?.delete(item) && !bucket.size) this.buckets.delete(key)
+      if (bucket?.delete(item)) {
+        this.entries--
+        if (!bucket.size) this.buckets.delete(key)
+      }
     }
   }
   query(b: Box) {

@@ -9,7 +9,12 @@ for (const level of ['platformer', 'topdown', 'official-topdown'])
     level + ' is playable and restart restores score, inputs and pickups',
     () => {
       const s = compile(
-          fs.readFileSync('tests/fixtures/' + level + '.oui', 'utf8'),
+          fs.readFileSync(
+            level === 'platformer'
+              ? 'apps/model-gateway/platformer.oui'
+              : 'tests/fixtures/' + level + '.oui',
+            'utf8',
+          ),
         ),
         w = new World(s)
       for (let i = 0; i < 220; i++)
@@ -25,7 +30,9 @@ for (const level of ['platformer', 'topdown', 'official-topdown'])
         w.update(
           applyPatch(
             s,
-            s.index.get('player_visual')!.raw.replace(/#[0-9A-F]{6}/i, '#ff9900'),
+            s.index
+              .get('player_visual')!
+              .raw.replace(/#[0-9A-F]{6}/i, '#ff9900'),
           ),
           1,
         ),
@@ -37,7 +44,9 @@ for (const level of ['platformer', 'topdown', 'official-topdown'])
         w.update(
           applyPatch(
             s,
-            s.index.get('player_shape')!.raw.replace(/size: \[\d+, \d+\]/, 'size: [30, 36]'),
+            s.index
+              .get('player_shape')!
+              .raw.replace(/size: \[\d+, \d+\]/, 'size: [30, 36]'),
           ),
           2,
         ),

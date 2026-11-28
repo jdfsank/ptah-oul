@@ -125,6 +125,49 @@ test(
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       )
+      await expect(page.locator('.saved')).toHaveText('已保存')
+      const storedSnapshot = (invalidate: boolean) =>
+        new Promise<string>((resolve, reject) => {
+          const req = indexedDB.open('ptah-studio', 1)
+          req.onerror = () => reject(req.error)
+          req.onsuccess = () => {
+            const db = req.result
+            const tx = db.transaction(
+              'project',
+              invalidate ? 'readwrite' : 'readonly',
+            )
+            const store = tx.objectStore('project')
+            const read = store.get('current')
+            let snapshot: string
+            read.onsuccess = () => {
+              const record = read.result
+              if (invalidate) {
+                record.source = record.source.replace(
+                  'game2d/1.0',
+                  'game2d/0.9',
+                )
+                store.put(record, 'current')
+              }
+              snapshot = JSON.stringify(record)
+            }
+            tx.oncomplete = () => {
+              db.close()
+              resolve(snapshot)
+            }
+            tx.onabort = () => reject(tx.error)
+          }
+        })
+      const original = await page.evaluate(storedSnapshot, true)
+      await page.reload()
+      await expect(
+        page.getByRole('heading', { name: '本地项目需要恢复' }),
+      ).toBeVisible()
+      const recovered = page.waitForEvent('download')
+      await page.getByRole('button', { name: '导出恢复数据' }).click()
+      assert.equal((await recovered).suggestedFilename(), 'ptah-recovery.json')
+      await page.reload()
+      await expect(page.getByRole('alert')).toBeVisible()
+      assert.equal(await page.evaluate(storedSnapshot, false), original)
       assert.deepEqual(failures, [])
     } finally {
       await browser.close()
