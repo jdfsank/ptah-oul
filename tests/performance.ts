@@ -1,6 +1,7 @@
 import { compile, applyPatch } from '../packages/scene-compiler'
 import { World, noInput } from '../packages/runtime'
 import { Viewport } from '../packages/render-pixi'
+import { PreviewIndex } from '../packages/authoring/stream'
 import { draftScene } from '../apps/editor/model'
 import { propertyPatch } from '../packages/authoring'
 function fixture() {
@@ -114,6 +115,15 @@ export async function measure(host: HTMLElement) {
     previews.push(done - t)
     commits.push(finish - done)
   }
+  const prefixes: number[] = [],
+    parser = new PreviewIndex()
+  for (let end = 2048; end < source.length + 2048; end += 2048) {
+    await new Promise((ok) => requestAnimationFrame(ok))
+    const start = performance.now()
+    const draft = draftScene(s, source.slice(0, end), 'create', parser)
+    viewport.draw(draft, undefined, [], false)
+    prefixes.push(performance.now() - start)
+  }
   viewport.destroy()
   return {
     viewport: [1920, 1080],
@@ -125,6 +135,8 @@ export async function measure(host: HTMLElement) {
     externalTextures: 0,
     sourceBytes: new TextEncoder().encode(source).length,
     samples: 120,
+    prefixSamples: prefixes.length,
+    streamPreviewP95ms: p95(prefixes),
     frameIntervalP95ms: p95(intervals),
     simulationP95ms: p95(sim),
     renderSubmitP95ms: p95(submit),

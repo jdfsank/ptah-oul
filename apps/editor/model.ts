@@ -40,21 +40,30 @@ export async function requestSource(
     const reader = response.body
       .pipeThrough(new TextDecoderStream())
       .getReader()
+    const maxEventLength = maxSourceLength * 6 + 1024
     let buffer = '',
+      data = '',
       diagnostic = ''
     try {
       while (true) {
         const { done, value } = await reader.read()
-        if (done) break
+        if (done) {
+          if (buffer.trim() || data) throw Error('连接中断，流式事件不完整')
+          break
+        }
         buffer += value
         let newline
         while ((newline = buffer.indexOf('\n')) >= 0) {
-          const line = buffer.slice(0, newline).trim()
+          const line = buffer.slice(0, newline).replace(/\r$/, '')
           buffer = buffer.slice(newline + 1)
-          if (!line.startsWith('data:')) continue
-          if (line.length > maxSourceLength * 6 + 1024)
-            throw Error('流式事件过大')
-          const e: unknown = JSON.parse(line.slice(5))
+          if (line) {
+            if (line.startsWith('data:')) data += line.slice(5) + '\n'
+            if (data.length > maxEventLength) throw Error('流式事件过大')
+            continue
+          }
+          if (!data) continue
+          const e: unknown = JSON.parse(data)
+          data = ''
           const count = draft.parts.length
           try {
             await draft.accept(e)
@@ -66,7 +75,7 @@ export async function requestSource(
           }
           if (draft.parts.length !== count) preview(draft.source)
         }
-        if (buffer.length > maxSourceLength * 6 + 1024)
+        if (buffer.length + data.length > maxEventLength)
           throw Error('流式事件过大')
         if (diagnostic) break
       }
@@ -93,7 +102,7 @@ export function draftScene(
   source: string,
   mode: 'create' | 'patch',
   parser = new PreviewIndex(),
-): DraftScene | undefined {
+): DraftScene {
   const { index, diagnostics } = parser.read(source)
   const warn = (message: string) => {
     if (diagnostics.length < 16) diagnostics.push(message)
@@ -144,6 +153,7 @@ export function draftScene(
         !Object.hasOwn(props.animations, props.animation)
       )
         throw Error('缺少当前动画')
+      if (c.els.some((x) => x.k !== 'Ref')) throw Error('子节点须为声明引用')
       ids.set(name, a.v)
       nodes.set(a.v, {
         id: a.v,
@@ -157,8 +167,12 @@ export function draftScene(
       warn(name + ' · ' + (err as Error).message)
     }
   }
-  const root = nodes.get(ids.get('root') ?? '')
-  if (root?.type !== 'GameProject') return
+  let root = nodes.get(ids.get('root') ?? '')
+  const pendingRoot = root?.type !== 'GameProject'
+  if (!root || pendingRoot) {
+    warn('等待有效的 root 声明')
+    root = { ...base.root, children: [] }
+  }
   let serial = 0
   function placeholder(ref: string, parent: string) {
     let id: string
@@ -168,13 +182,8 @@ export function draftScene(
     const node: NodeDef = {
       id,
       statement: ref,
-      type: 'Label',
-      props: {
-        text: '⟨' + ref.slice(0, 40) + '⟩',
-        font_size: 12,
-        color: '#ffcb7c',
-        locked: true,
-      },
+      type: 'DraftPlaceholder',
+      props: { name: ref, locked: true },
       fields: {},
       children: [],
       parent,
@@ -183,7 +192,11 @@ export function draftScene(
     return node
   }
   let entry = nodes.get(root.props.entry_scene)
-  if (entry?.type !== 'Scene2D') {
+  if (
+    pendingRoot ||
+    entry?.type !== 'Scene2D' ||
+    !root.children.includes(entry.statement)
+  ) {
     warn('等待入口场景 ' + root.props.entry_scene)
     entry = placeholder(root.props.entry_scene, root.id)
   }

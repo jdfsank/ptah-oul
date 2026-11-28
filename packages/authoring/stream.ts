@@ -29,7 +29,7 @@ const envelope = z.discriminatedUnion('kind', [
     kind: z.literal('error'),
     txId,
     code: z.string().min(1).max(150),
-    message: z.string().max(3000),
+    message: z.string().min(1).max(3000),
   }),
 ])
 export type Envelope = z.infer<typeof envelope>

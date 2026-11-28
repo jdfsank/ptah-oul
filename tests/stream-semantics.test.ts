@@ -70,3 +70,70 @@ test('unrecognized terminal kind never completes a transaction', async () => {
   )
   assert.equal(d.done, false)
 })
+
+test('draft animation diagnostics can recover on a later declaration and dimensions are bounded', () => {
+  const sprite =
+    'art = AnimatedSprite2D("art",{animations:{idle:{frames:["tile"],fps:1}},animation:"walk"},[])'
+  const main = 'main = Scene2D("main",{},[art])'
+  const draft = draftScene(base, [root, main, sprite].join('\n'), 'create')
+  assert.ok(draft.diagnostics.some((s) => s.includes('缺少当前动画')))
+  assert.equal(
+    draft.nodes.get(draft.entry.children[0])?.type,
+    'DraftPlaceholder',
+  )
+  const repaired = draftScene(
+    base,
+    [root, main, sprite.replace('"walk"', '"idle"')].join('\n'),
+    'create',
+  )
+  assert.equal(repaired.nodes.get('art')?.type, 'AnimatedSprite2D')
+  assert.throws(() => compile(source.replace('[320,180]', '[4096,4096]')))
+  assert.doesNotThrow(() => compile(source.replace('[320,180]', '[3840,2160]')))
+})
+
+test('a missing SSE event delimiter cannot seal a creation, even after a complete source delta', async () => {
+  const { requestSource } = await import('../apps/editor/model')
+  const { fresh } = await import('../packages/project-io')
+  const project = fresh('协议验收', source),
+    original = globalThis.fetch
+  let terminated = false
+  try {
+    globalThis.fetch = async (_url, options) => {
+      const { txId, sceneId, baseRevision, mode } = JSON.parse(
+        String(options?.body),
+      )
+      const events = [
+        {
+          kind: 'begin',
+          txId,
+          sceneId,
+          baseRevision,
+          mode,
+          libraryVersion: 'game2d/1.0',
+        },
+        { kind: 'delta', txId, seq: 1, sourceDelta: source },
+        { kind: 'end', txId, lastSeq: 1, sourceHash: await digest(source) },
+      ]
+      const text =
+        events.map((e) => 'data: ' + JSON.stringify(e)).join('\r\n\r\n') +
+        (terminated ? '\r\n\r\n' : '\r\n')
+      return new Response(text, {
+        headers: { 'content-type': 'text/event-stream' },
+      })
+    }
+    const request = () =>
+      requestSource(
+        project,
+        '生成',
+        'create',
+        [],
+        new AbortController().signal,
+        () => {},
+      )
+    await assert.rejects(request(), /流式事件不完整/)
+    terminated = true
+    assert.equal((await request()).source, source)
+  } finally {
+    globalThis.fetch = original
+  }
+})

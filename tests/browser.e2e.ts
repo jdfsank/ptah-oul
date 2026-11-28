@@ -109,13 +109,11 @@ test(
         .click()
       await page.getByRole('button', { name: /晶石回廊/ }).click()
       await expect(page.locator('footer')).toContainText('R1')
-      await page
-        .locator('input[type=file]')
-        .setInputFiles({
-          name: 'recovered.zip',
-          mimeType: 'application/zip',
-          buffer: bytes,
-        })
+      await page.locator('input[type=file]').setInputFiles({
+        name: 'recovered.zip',
+        mimeType: 'application/zip',
+        buffer: bytes,
+      })
       await expect(page.locator('footer')).toContainText('R4')
       await expect(
         page.getByRole('heading', { name: '暮光遗迹.oui' }),
@@ -128,6 +126,111 @@ test(
         ),
       )
       assert.deepEqual(failures, [])
+    } finally {
+      await browser.close()
+      await h.close()
+    }
+  },
+)
+
+test(
+  'a failed preview frame recovers on the next chunk and interrupted creation restores the canvas',
+  { timeout: 90000 },
+  async () => {
+    const h = await harness()
+    const browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
+      args: JSON.parse(
+        process.env.CHROMIUM_ARGS ??
+          '["--enable-unsafe-swiftshader","--no-sandbox"]',
+      ),
+    })
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 1100, height: 850 },
+      })
+      await page.addInitScript({ path: 'tests/fixtures/preview-stream.js' })
+      await page.goto(h.url)
+      const canvas = page.locator('.viewport canvas')
+      await expect(canvas).toBeVisible()
+      type Controls = {
+        delta: (s: string) => void
+        close: () => void
+        fail: boolean
+        frames: number
+      }
+      const control = async (
+        action: 'delta' | 'close' | 'fail' | 'frames',
+        source = '',
+      ) =>
+        page.evaluate(
+          ([action, text]) => {
+            const c = (window as unknown as { previewTest: Controls })
+              .previewTest
+            if (action === 'delta') c.delta(text)
+            if (action === 'close') c.close()
+            if (action === 'fail') c.fail = true
+            return c.frames
+          },
+          [action, source],
+        )
+      await expect.poll(() => control('frames')).toBeGreaterThan(0)
+      const original = await canvas.screenshot()
+      await page.getByLabel('创作任务').selectOption('create')
+      await page.getByLabel('创作指令').fill('预览恢复验证')
+      await page.getByLabel('发送指令').click()
+      await control(
+        'delta',
+        'root = GameProject("p",{profile:"game2d/1.0",entry_scene:"main",viewport:[320,180],fixed_hz:60,input_map:{}},[main])\n',
+      )
+      await expect(page.locator('.feedback').first()).toContainText(
+        '等待入口场景',
+      )
+      await control('fail')
+      await control(
+        'delta',
+        'main = Scene2D("main",{},[art, ornament])\nart = Polygon2D("art",{polygon:[[0,0],[120,0],[0,120]],color:"#ffcc00"},[])\n',
+      )
+      await expect(
+        page.getByText('测试帧已中断', { exact: true }),
+      ).toBeVisible()
+      const count = await control('frames')
+      await control(
+        'delta',
+        'ornament = Polygon2D("ornament",{polygon:[[160,0],[240,0],[160,100]],color:"#ff7711"},[])\n',
+      )
+      await expect.poll(() => control('frames')).toBeGreaterThan(count)
+      assert.ok(!(await canvas.screenshot()).equals(original))
+      await control('close')
+      await expect(page.locator('.feedback')).toContainText('连接中断')
+      await expect(page.locator('footer')).toContainText('R1')
+      await expect
+        .poll(async () => (await canvas.screenshot()).equals(original))
+        .toBe(true)
+      // A plain Node separates a visible child from a translated, hidden CanvasItem.
+      await page.getByRole('button', { name: '源码', exact: true }).click()
+      await page
+        .getByLabel('OpenUI 源码')
+        .fill(
+          [
+            'root = GameProject("p",{profile:"game2d/1.0",entry_scene:"main",viewport:[320,180],fixed_hz:60,input_map:{}},[main])',
+            'main = Scene2D("main",{},[outer])',
+            'outer = Node2D("outer",{visible:false,position:[150,0]},[separator])',
+            'separator = Node("separator",{},[art])',
+            'art = Polygon2D("art",{name:"独立图形",polygon:[[0,0],[80,0],[0,80]],color:"#ff7711"},[])',
+          ].join('\n'),
+        )
+      await page.getByRole('button', { name: '提交源码' }).click()
+      await page.getByRole('button', { name: '场景', exact: true }).click()
+      const bounds = await canvas.boundingBox()
+      assert.ok(bounds)
+      await canvas.click({
+        position: {
+          x: (bounds.width * 20) / 320,
+          y: (bounds.height * 20) / 180,
+        },
+      })
+      await expect(page.locator('.object-title h3')).toHaveText('独立图形')
     } finally {
       await browser.close()
       await h.close()

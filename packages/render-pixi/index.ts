@@ -47,6 +47,7 @@ const rect = (x: number, y: number, w: number, h: number): Point[] => [
   [x, y + h],
 ]
 const paintable = new Set([
+  'DraftPlaceholder',
   'Polygon2D',
   'Sprite2D',
   'AnimatedSprite2D',
@@ -106,7 +107,9 @@ export class Viewport {
       throw e
     }
   }
-  private clear() {
+  clear() {
+    this.picks.entries = []
+    this.selection.clear()
     this.displayOrder = []
     for (const c of this.cache.values()) {
       c.item.destroy({ children: true })
@@ -162,7 +165,7 @@ export class Viewport {
       const p = i ? world!.props(i) : n.props,
         isHud = n.type === 'CanvasLayer'
       if (isHud) layerVisible = p.visible !== false
-      if (!carriesCanvasTransform(n.type)) {
+      if (n.type !== 'DraftPlaceholder' && !carriesCanvasTransform(n.type)) {
         parent = identity
         tint = 0xffffff
         z = 0
@@ -299,10 +302,16 @@ export class Viewport {
       let c = this.cache.get(d.key)
       if (!c || c.signature !== signature) {
         reordered = true
+        this.cache.delete(d.key)
         c?.item.destroy({ children: true })
         c?.texture?.destroy(false)
         let item: Container, poly: Point[], crop: Texture | undefined
-        if (d.type === 'Polygon2D') {
+        if (d.type === 'DraftPlaceholder') {
+          poly = rect(0, 0, 10, 10)
+          item = new Graphics()
+            .rect(1, 1, 8, 8)
+            .stroke({ color: 0xffcb7c, width: 2 })
+        } else if (d.type === 'Polygon2D') {
           poly = p.polygon
           item = new Graphics().poly(poly.flat()).fill(p.color ?? '#ffffff')
         } else if (d.type === 'Label' || d.type === 'Button') {

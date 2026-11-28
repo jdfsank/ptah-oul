@@ -107,6 +107,7 @@ export function Canvas(props: Props) {
         }
       } catch (e) {
         dirty.current = false
+        v.clear()
         p.onError((e as Error).message)
       }
       previous = now
