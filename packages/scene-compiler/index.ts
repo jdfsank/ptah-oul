@@ -1,3 +1,4 @@
+import { carriesCanvasTransform, maxSceneNodes } from '../game-schema'
 import { walkAST } from '@openuidev/lang-core'
 import {
   actions,
@@ -249,6 +250,7 @@ function compileIndex(
     })
     byStatement.set(s.id, id.v)
   }
+  if (nodes.size > maxSceneNodes) fail('SIZE', 'root', '', '场景节点数超限')
   const root = nodes.get(byStatement.get('root') ?? '')
   if (root?.type !== 'GameProject') fail('ROOT', 'root', '', '需要 GameProject')
   const entry = nodes.get(root.props.entry_scene)
@@ -268,6 +270,7 @@ function compileIndex(
       fail('TREE', n.statement, '', '循环或深度超限')
     seen.add(n.id)
     const p = n.props
+    if (!carriesCanvasTransform(n.type)) distorted = false
     distorted ||=
       !!p.rotation || (!!p.scale && p.scale.some((v: number) => v !== 1))
     if (distorted && bodies.includes(n.type))

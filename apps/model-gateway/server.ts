@@ -166,6 +166,7 @@ export function createGateway() {
         let seq = 0,
           source = ''
         for await (const delta of generate(t, controller.signal)) {
+          if (!delta) continue
           source += delta
           if (source.length > 500000) throw Error('输出过大')
           emit({ kind: 'delta', txId: t.txId, seq: ++seq, sourceDelta: delta })

@@ -6,7 +6,7 @@ import type { Scene } from '../../packages/scene-compiler'
 import type { Asset } from '../../packages/project-io'
 export type Mode = 'edit' | 'play' | 'inspect'
 type Props = {
-  scene: Scene
+  scene: Pick<Scene, 'entry' | 'root' | 'nodes'>
   world?: World
   mode: Mode
   selected: string[]
@@ -106,8 +106,8 @@ export function Canvas(props: Props) {
           dirty.current = false
         }
       } catch (e) {
+        dirty.current = false
         p.onError((e as Error).message)
-        return
       }
       previous = now
       frame = requestAnimationFrame(render)

@@ -1,3 +1,4 @@
+import { carriesCanvasTransform, maxViewportPixels } from '../game-schema'
 import {
   Application,
   Container,
@@ -120,15 +121,26 @@ export class Viewport {
     this.app.destroy(true, { children: true })
   }
   draw(
-    scene: Scene,
+    scene: Pick<Scene, 'entry' | 'root' | 'nodes'>,
     world: World | undefined,
     selected: string[],
     grid: boolean,
     zoom = 1,
   ) {
     const [w, h] = scene.root.props.viewport
-    if (this.app.screen.width !== w || this.app.screen.height !== h)
-      this.app.renderer.resize(w, h)
+    const resolution = Math.min(
+      devicePixelRatio,
+      2,
+      Math.sqrt(maxViewportPixels / (w * h)),
+      4096 / w,
+      4096 / h,
+    )
+    if (
+      this.app.screen.width !== w ||
+      this.app.screen.height !== h ||
+      this.app.renderer.resolution !== resolution
+    )
+      this.app.renderer.resize(w, h, resolution)
     let order = 0
     const list: Drawing[] = [],
       matrices = new Map<string, Matrix>(),
@@ -143,11 +155,19 @@ export class Viewport {
       locked: boolean,
       tint: number,
       hud: boolean,
+      layerVisible: boolean,
     ) => {
       const i = world?.instances.get(key)
       if (world && !i) return
       const p = i ? world!.props(i) : n.props,
         isHud = n.type === 'CanvasLayer'
+      if (isHud) layerVisible = p.visible !== false
+      if (!carriesCanvasTransform(n.type)) {
+        parent = identity
+        tint = 0xffffff
+        z = 0
+        visible = layerVisible
+      }
       if (isHud) {
         parent = identity
         layer = p.layer ?? 1
@@ -195,13 +215,35 @@ export class Viewport {
       }
       if (i)
         i.children.forEach((c) =>
-          walk(c.def, c.key, m, z, layer, visible, locked, tint, hud),
+          walk(
+            c.def,
+            c.key,
+            m,
+            z,
+            layer,
+            visible,
+            locked,
+            tint,
+            hud,
+            layerVisible,
+          ),
         )
       else
         for (const child of n.children) {
           const def = scene.nodes.get(child)
           if (def && !['PrefabRegistry', 'ResourceRegistry'].includes(def.type))
-            walk(def, '/' + child, m, z, layer, visible, locked, tint, hud)
+            walk(
+              def,
+              '/' + child,
+              m,
+              z,
+              layer,
+              visible,
+              locked,
+              tint,
+              hud,
+              layerVisible,
+            )
         }
     }
     walk(
@@ -214,6 +256,7 @@ export class Viewport {
       false,
       0xffffff,
       false,
+      true,
     )
     const cam = cameras[0],
       at = cam?.p.follow ? matrices.get(cam.scope + '/' + cam.p.follow) : cam?.m
@@ -350,16 +393,20 @@ export class Viewport {
         }
       }
       collect(def)
-      const pts = this.picks.entries
-        .filter((hit) => family.has(hit.key))
-        .flatMap((hit) => hit.polygon.map((v) => transform(hit.matrix, v)))
-      if (!pts.length) continue
-      const xs = pts.map((p) => p[0]),
-        ys = pts.map((p) => p[1]),
-        l = Math.min(...xs) - 3,
-        t = Math.min(...ys) - 3,
-        r = Math.max(...xs) + 3,
-        b = Math.max(...ys) + 3
+      let l = Infinity,
+        t = Infinity,
+        r = -Infinity,
+        b = -Infinity
+      for (const hit of this.picks.entries)
+        if (family.has(hit.key))
+          for (const vertex of hit.polygon) {
+            const [x, y] = transform(hit.matrix, vertex)
+            l = Math.min(l, x - 3)
+            t = Math.min(t, y - 3)
+            r = Math.max(r, x + 3)
+            b = Math.max(b, y + 3)
+          }
+      if (l === Infinity) continue
       this.selection
         .rect(l, t, r - l, b - t)
         .stroke({ color: 0xffcb7c, width: 1.5 })

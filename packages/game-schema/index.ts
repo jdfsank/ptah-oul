@@ -30,11 +30,16 @@ const action = z.unknown(),
     flip_v: b,
     size,
   }
+export const maxSceneNodes = 4096
+export const maxViewportPixels = 8388608
+const viewport = z
+  .tuple([pos.int().max(4096), pos.int().max(4096)])
+  .refine(([w, h]) => w * h <= maxViewportPixels, '视口像素数超限')
 const shapes: Record<string, Record<string, z.ZodType>> = {
   GameProject: {
     profile: z.literal('game2d/1.0'),
     entry_scene: s,
-    viewport: size,
+    viewport,
     fixed_hz: z.literal(60),
     input_map: z.record(s, z.array(s)),
   },
@@ -51,7 +56,7 @@ const shapes: Record<string, Record<string, z.ZodType>> = {
       z.strictObject({ type: z.literal('CircleShape2D'), radius: pos }),
     ]),
   },
-  Polygon2D: { ...spatial, polygon: z.array(v).min(3), color },
+  Polygon2D: { ...spatial, polygon: z.array(v).min(3).max(4096), color },
   Sprite2D: { ...spatial, ...sprite },
   AnimatedSprite2D: {
     ...spatial,
@@ -113,6 +118,10 @@ const shapes: Record<string, Record<string, z.ZodType>> = {
     limit: n.int().positive(),
     position: v,
   },
+}
+// Spawner carries a local position in the game2d profile, like a Node2D.
+export function carriesCanvasTransform(type: string) {
+  return Object.hasOwn(shapes, type) && Object.hasOwn(shapes[type], 'position')
 }
 const required: Record<string, string[]> = {
   GameProject: ['profile', 'entry_scene', 'viewport', 'fixed_hz', 'input_map'],

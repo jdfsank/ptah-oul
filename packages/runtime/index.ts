@@ -1,3 +1,4 @@
+import { carriesCanvasTransform, maxSceneNodes } from '../game-schema'
 import type { Expr } from '../authoring'
 import {
   value,
@@ -70,7 +71,7 @@ export class World {
     this.activate(root)
   }
   private build(def: NodeDef, scope: string, parent?: Instance): Instance {
-    if (this.instances.size >= 4096) throw Error('实例超出限额')
+    if (this.instances.size >= maxSceneNodes) throw Error('实例超出限额')
     const p = def.props,
       key = scope + '/' + def.id
     const item: Instance = {
@@ -160,7 +161,11 @@ export class World {
       s = shape.def.props.shape
     let x = shape.x,
       y = shape.y
-    for (let p: Instance | undefined = i; p; p = p.parent) {
+    for (
+      let p: Instance | undefined = i;
+      p && carriesCanvasTransform(p.def.type);
+      p = p.parent
+    ) {
       x += p.x
       y += p.y
     }

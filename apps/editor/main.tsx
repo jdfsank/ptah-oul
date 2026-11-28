@@ -71,6 +71,7 @@ import {
   type Asset,
 } from '../../packages/project-io'
 import { Canvas, type Mode } from './Canvas'
+import { PreviewIndex } from '../../packages/authoring/stream'
 import { requestSource, draftScene } from './model'
 import type { Point } from '../../packages/editor-tools'
 import '@fontsource/dm-sans/latin-500.css'
@@ -222,9 +223,13 @@ function App({ initial }: { initial: Project }) {
         ? inst.def
         : scene.nodes.get(selected[0]?.slice(1)),
     isInstance = mode !== 'edit' && !!inst?.scope
+  const draftParser = useMemo(() => new PreviewIndex(), [busy, draftMode])
   const draftView = useMemo(
-    () => (busy && draft ? draftScene(scene, draft, draftMode) : undefined),
-    [busy, draft, scene, draftMode],
+    () =>
+      busy && draft
+        ? draftScene(scene, draft, draftMode, draftParser)
+        : undefined,
+    [busy, draft, scene, draftMode, draftParser],
   )
   useEffect(() => {
     const id = ++serial.current
@@ -1051,7 +1056,8 @@ function App({ initial }: { initial: Project }) {
             </div>
             {busy && (
               <div className="feedback">
-                正在生成{draft ? ' · ' + draft.length + ' 字符' : ''}…
+                正在生成{draft ? ' · ' + draft.length + ' 字符' : ''}…{' '}
+                {draftView?.diagnostics[0]}
               </div>
             )}
             {status && (
